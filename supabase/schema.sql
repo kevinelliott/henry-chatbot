@@ -1,0 +1,13 @@
+create table profiles (id uuid references auth.users primary key, email text, full_name text, plan text default 'free', api_key text default gen_random_uuid()::text, created_at timestamptz default now());
+create table bots (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users, name text, bot_key text unique default gen_random_uuid()::text, greeting text default 'Hi! How can I help you today?', fallback text default 'I''m not sure about that. Please contact our team.', color text default '#6366f1', position text default 'bottom-right', is_active bool default true, chat_count int default 0, created_at timestamptz default now());
+create table training_items (id uuid primary key default gen_random_uuid(), bot_id uuid references bots on delete cascade, question text, answer text, created_at timestamptz default now());
+create table conversations (id uuid primary key default gen_random_uuid(), bot_id uuid references bots, session_id text, visitor_email text, message_count int default 0, created_at timestamptz default now(), last_message_at timestamptz default now());
+create table messages (id uuid primary key default gen_random_uuid(), conversation_id uuid references conversations on delete cascade, role text, content text, created_at timestamptz default now());
+alter table profiles enable row level security;
+alter table bots enable row level security;
+alter table training_items enable row level security;
+create policy "own" on profiles for all using (auth.uid() = id);
+create policy "own" on bots for all using (auth.uid() = user_id);
+create policy "own" on training_items for all using (auth.uid() = (select user_id from bots where id = bot_id));
+create or replace function handle_new_user() returns trigger language plpgsql security definer as $$ begin insert into profiles(id,email,full_name) values(new.id,new.email,new.raw_user_meta_data->>'full_name') on conflict do nothing; return new; end; $$;
+create trigger on_auth_user_created after insert on auth.users for each row execute procedure handle_new_user();
